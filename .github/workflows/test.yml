@@ -1,0 +1,16 @@
+name: test
+on: [push, pull_request]
+permissions: { contents: read }
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift test
+      - run: xcodebuild -scheme imagera-swift -destination 'generic/platform=iOS' build -quiet
+  linux:
+    runs-on: ubuntu-latest
+    container: swift:latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift test
