@@ -17,10 +17,10 @@ public struct Model: Decodable, Hashable, Sendable {
     public let inputSchema: JSONValue?
 }
 
-/// The exact price of one request. Nothing ran and nothing was charged.
+/// The price of one request. Nothing ran and nothing was charged.
 public struct Estimate: Decodable, Hashable, Sendable {
     public let usd: Double
-    /// What a run reserves when a backup server could complete it at a higher price. `nil` when it equals `usd`.
+    /// The most the run can cost, when a backup server has to finish it. `nil` when it equals `usd`.
     public let heldUsd: Double?
 }
 

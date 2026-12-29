@@ -7,7 +7,7 @@ It runs on macOS 12, iOS 15, tvOS 15, watchOS 8, visionOS 1 and Linux, and has n
 ## Install
 
 ```swift
-.package(url: "https://github.com/alexadams6ix/imagera-swift.git", from: "0.1.0")
+.package(url: "https://github.com/alexadams6ix/imagera-swift.git", from: "0.1.1")
 ```
 
 Add the product `Imagera` to your target.
@@ -33,8 +33,10 @@ print(result.allFiles[0].url)
 
 ```swift
 let price = try await imagera.estimate("happywan", input: ["prompt": "A paper boat drifts past", "duration": 5])
-print(price.usd)
+print(price.usd, price.heldUsd ?? price.usd)
 ```
+
+The second number is the most the run can cost: when a provider fails, a backup server can finish it at a higher price.
 
 Send the same input as for the run. Nothing runs and nothing is charged.
 
@@ -71,7 +73,7 @@ if now.status == .completed {
 }
 ```
 
-If a call ends without an answer, send it again with the same `idempotencyKey`. You get the run that already started, not a second one. `run` does this by itself.
+If a call ends without an answer, send it again with the same `idempotencyKey`. You get the run that already started, not a second one. `run` repeats by itself for a few seconds. To call `run` again after that, give it an `idempotencyKey` of your own the first time.
 
 ## Inside an app
 

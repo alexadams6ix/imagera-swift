@@ -50,7 +50,7 @@ public struct ImageraClient: Sendable {
         try await send("GET", "v1/models/\(try segment(id))")
     }
 
-    /// The exact price of a run. Send the same input as to `run`. Nothing runs and nothing is charged.
+    /// The price of a run, and the most it can cost. Send the same input as to `run`. Nothing runs and nothing is charged.
     public func estimate(_ model: String, input: ModelInput) async throws -> Estimate {
         try await send("POST", "v1/estimate/\(try segment(model))", body: input)
     }
@@ -60,7 +60,8 @@ public struct ImageraClient: Sendable {
     /// Starts a run and waits for its files.
     /// - Parameters:
     ///   - timeout: Seconds to wait. Afterwards `ImageraError.timedOut` carries the request id, and the run goes on.
-    ///   - idempotencyKey: See `submit`.
+    ///   - idempotencyKey: See `submit`. Pass one of your own and keep it, if you want to call again after an error without
+    ///     paying twice.
     public func run(
         _ model: String, input: ModelInput, timeout: TimeInterval = 900, idempotencyKey: String = UUID().uuidString
     ) async throws -> Generation {
@@ -69,7 +70,12 @@ public struct ImageraClient: Sendable {
         var pause = 1.0
         while true {
             switch generation.status {
-            case .completed: return try await result(generation.requestId)
+            case .completed:
+                do {
+                    return try await result(generation.requestId)
+                } catch where Self.mayPass(error) {
+                    break  // The run is done and paid. Its files are asked for again.
+                }
             case .failed, .cancelled: throw ImageraError.notCompleted(generation)
             case .queued, .running: break
             }
@@ -101,8 +107,10 @@ public struct ImageraClient: Sendable {
     }
 
     /// A lost connection, a busy moment or a server error. A spending limit does not pass by waiting.
+    /// A conflict means that the first try is still being accepted, so the run is there in a moment.
     private static func mayPass(_ error: Error) -> Bool {
         switch error {
+        case ImageraError.api(_, "idempotency_conflict", _), ImageraError.api(_, "request_not_ready", _): return true
         case ImageraError.api(let status, let code, _): return status >= 500 || (status == 429 && code != "spend_limit_exceeded")
         case let error as URLError: return error.code != .cancelled
         default: return false
@@ -171,7 +179,7 @@ public struct ImageraClient: Sendable {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("imagera-swift/0.1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("imagera-swift/0.1.1", forHTTPHeaderField: "User-Agent")
         for (name, value) in headers.merging(extraHeaders, uniquingKeysWith: { _, extra in extra }) {
             request.setValue(value, forHTTPHeaderField: name)
         }
@@ -192,13 +200,14 @@ public struct ImageraClient: Sendable {
     private func answer(to request: URLRequest) async throws -> Data {
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            struct Problem: Decodable {
-                let code: String?
-                let title: String?
-                let detail: String?
-            }
-            let problem = try? JSONDecoder().decode(Problem.self, from: data)
+        struct Problem: Decodable {
+            let code: String?
+            let title: String?
+            let detail: String?
+        }
+        let problem = try? JSONDecoder().decode(Problem.self, from: data)
+        // A result that is not ready yet is a problem document too, with status 202.
+        guard (200..<300).contains(status), problem?.code != "request_not_ready" else {
             throw ImageraError.api(
                 status: status, code: problem?.code,
                 message: problem?.detail ?? problem?.title ?? "The API answered \(status).")

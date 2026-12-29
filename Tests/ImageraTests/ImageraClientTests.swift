@@ -83,6 +83,22 @@ final class ImageraClientTests: XCTestCase {
         XCTAssertEqual(keys[0], keys[1])
     }
 
+    func testAStartThatIsStillBeingAcceptedIsWaitedFor() async throws {
+        let conflict = #"{"status":409,"code":"idempotency_conflict","detail":"A request with this key is still being accepted."}"#
+        let imagera = client([(0, ""), (409, conflict), (202, queued), (200, completed), (200, files)])
+        let result = try await imagera.run("happywan", input: ["prompt": "x"])
+
+        XCTAssertEqual(result.allFiles.count, 1)
+        XCTAssertEqual(Set(Stub.sent.prefix(3).map { $0.request.value(forHTTPHeaderField: "Idempotency-Key") }).count, 1)
+    }
+
+    func testAFinishedRunIsNotLostWithItsLastAnswer() async throws {
+        let notReady = #"{"status":202,"code":"request_not_ready","title":"Not ready"}"#
+        let imagera = client([(202, queued), (200, completed), (0, ""), (200, completed), (202, notReady), (200, completed), (200, files)])
+        let result = try await imagera.run("happywan", input: ["prompt": "x"])
+        XCTAssertEqual(result.allFiles.count, 1)
+    }
+
     func testAFailedRunThrowsItsReason() async throws {
         let imagera = client([
             (202, queued),
